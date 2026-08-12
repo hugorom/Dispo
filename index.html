@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Cuencas</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@v10.10.0/ol.css" />
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #f0f2f5; overflow: hidden; height: 100vh; }
+
+        #sidebar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 320px;
+            height: 100%;
+            background: #2c3e50;
+            color: white;
+            padding: 20px 15px;
+            z-index: 1000;
+            box-shadow: 2px 0 10px rgba(0,0,0,0.3);
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            overflow-y: auto;
+            transition: transform 0.3s ease;
+            transform: translateX(0);
+        }
+        #sidebar h2 {
+            color: #ecf0f1;
+            border-bottom: 2px solid #3498db;
+            padding-bottom: 10px;
+            font-size: 20px;
+            flex-shrink: 0;
+        }
+        .search-group {
+            background: #34495e;
+            padding: 12px;
+            border-radius: 8px;
+            flex-shrink: 0;
+        }
+        .search-group label {
+            display: block;
+            font-size: 13px;
+            margin-bottom: 4px;
+            color: #bdc3c7;
+        }
+        .search-group input {
+            width: 100%;
+            padding: 8px 10px;
+            border: none;
+            border-radius: 4px;
+            font-size: 14px;
+            margin-bottom: 6px;
+            color: #333;
+        }
+        .search-group .btn {
+            width: 100%;
+            padding: 8px;
+            background: #3498db;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: background 0.2s;
+        }
+        .search-group .btn:hover { background: #2980b9; }
+        .coord-row { display: flex; gap: 6px; }
+        .coord-row input { flex: 1; }
+
+        #suggestions {
+            list-style: none;
+            background: white;
+            border-radius: 4px;
+            margin-top: 2px;
+            padding: 0;
+            max-height: 200px;
+            overflow-y: auto;
+            display: none;
+            position: relative;
+            z-index: 10;
+        }
+        #suggestions li {
+            padding: 8px 12px;
+            color: #333;
+            cursor: pointer;
+            border-bottom: 1px solid #eee;
+            font-size: 14px;
+        }
+        #suggestions li:hover { background: #3498db; color: white; }
+
+        .layer-control {
+            background: #34495e;
+            padding: 15px;
+            border-radius: 8px;
+            flex-shrink: 0;
+        }
+        .layer-control h3 { font-size: 16px; margin-bottom: 12px; color: #ecf0f1; }
+        .toggle-switch {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            cursor: pointer;
+        }
+        .toggle-switch input { display: none; }
+        .slider {
+            width: 50px;
+            height: 26px;
+            background: #7f8c8d;
+            border-radius: 13px;
+            position: relative;
+            transition: 0.3s;
+            flex-shrink: 0;
+        }
+        .slider::after {
+            content: '';
+            width: 20px;
+            height: 20px;
+            background: white;
+            border-radius: 50%;
+            position: absolute;
+            top: 3px;
+            left: 3px;
+            transition: 0.3s;
+        }
+        .toggle-switch input:checked + .slider { background: #27ae60; }
+        .toggle-switch input:checked + .slider::after { left: 27px; }
+        .toggle-label { font-size: 15px; font-weight: 500; }
+
+        #btn-usos {
+            width: 100%;
+            margin-top: 12px;
+            padding: 10px;
+            background: #27ae60;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 16px;
+            transition: background 0.2s;
+        }
+        #btn-usos:hover:not(:disabled) { background: #2ecc71; }
+        #btn-usos:disabled { background: #95a5a6; cursor: not-allowed; }
+
+        .footer-note { font-size: 12px; color: #95a5a6; margin-top: 8px; flex-shrink: 0; }
+
+        #menu-toggle {
+            display: none;
+            position: fixed;
+            top: 12px;
+            left: 12px;
+            z-index: 1100;
+            background: #2c3e50;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            font-size: 28px;
+            padding: 6px 14px;
+            cursor: pointer;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+            line-height: 1;
+            transition: background 0.2s;
+        }
+        #menu-toggle:hover { background: #1a252f; }
+        #menu-toggle:active { background: #1a252f; }
+
+        #map {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        #panel-derecho {
+            position: fixed;
+            top: 0;
+            right: 0;
+            width: 360px;
+            height: 100%;
+            background: #ffffff;
+            border-left: 2px solid #ddd;
+            padding: 20px;
+            z-index: 999;
+            overflow-y: auto;
+            display: none;
+            box-shadow: -2px 0 10px rgba(0,0,0,0.1);
+        }
+        #panel-derecho .close-btn {
+            float: right;
+            background: none;
+            border: none;
+            font-size: 28px;
+            cursor: pointer;
+            color: #999;
+            line-height: 1;
+        }
+        #panel-derecho .close-btn:hover { color: #333; }
+        #panel-derecho h3 {
+            color: #2c3e50;
+            border-bottom: 2px solid #3498db;
+            padding-bottom: 10px;
+            margin-bottom: 15px;
+        }
+        #panel-derecho .campo { margin-bottom: 8px; font-size: 14px; }
+        #panel-derecho .etiqueta { font-weight: bold; color: #2980b9; }
+        #panel-derecho .catalogo-info {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 20px;
+            border-left: 4px solid #27ae60;
+        }
+        #panel-derecho .catalogo-info h4 { margin-top: 0; color: #2c3e50; }
+        #panel-derecho .no-info { color: #999; font-style: italic; }
+
+        @media (max-width: 768px) {
+            #sidebar {
+                width: 85%;
+                max-width: 320px;
+                transform: translateX(-100%);
+                border-radius: 0 12px 12px 0;
+            }
+            #sidebar.open { transform: translateX(0); }
+            #menu-toggle { display: block; }
+            #sidebar-overlay {
+                display: none;
+                position: fixed;
+                top: 0;
+                left: 0;
+                width: 100%;
+                height: 100%;
+                background: rgba(0,0,0,0.5);
+                z-index: 999;
+            }
+            #sidebar-overlay.active { display: block; }
+            #panel-derecho {
+                width: 100%;
+                height: 60%;
+                top: auto;
+                bottom: 0;
+                border-left: none;
+                border-top: 2px solid #ddd;
+                border-radius: 12px 12px 0 0;
+            }
+            #map { height: 100vh; }
+            .search-group .btn, .search-group input, .coord-row input {
+                font-size: 16px;
+                padding: 12px;
+            }
+            #sidebar h2 { font-size: 18px; }
+            .footer-note { font-size: 11px; }
+        }
+        @media (max-width: 480px) {
+            #sidebar { width: 92%; max-width: 300px; }
+            #panel-derecho { height: 65%; padding: 15px; }
+            #panel-derecho .campo { font-size: 13px; }
+        }
+    </style>
+</head>
+<body>
+    <button id="menu-toggle" aria-label="Mostrar panel">☰</button>
+    <div id="sidebar-overlay"></div>
+
+    <div id="sidebar">
+        <h2>Cuencas disponibilidad</h2>
+
+        <div class="search-group">
+            <label for="search-input">Buscar dirección o lugar:</label>
+            <input type="text" id="search-input" placeholder="Ej. Zócalo, CDMX" autocomplete="off" />
+            <ul id="suggestions"></ul>
+            <button class="btn" id="search-btn">Buscar manual</button>
+            <small style="color:#95a5a6;display:block;margin-top:4px;font-size:11px;">
+                Escribe y selecciona una sugerencia, o presiona "Buscar manual".
+            </small>
+        </div>
+
+        <div class="search-group">
+            <label>Ir a coordenadas:</label>
+            <div class="coord-row">
+                <input type="text" id="lat-input" placeholder="Latitud (N)" />
+                <input type="text" id="lng-input" placeholder="Longitud (O)" />
+            </div>
+            <button class="btn" id="coord-btn">Ir a coordenadas</button>
+        </div>
+
+        <div class="layer-control">
+            <h3>Control de capa</h3>
+            <label class="toggle-switch">
+                <input type="checkbox" id="toggleCapa" checked />
+                <span class="slider"></span>
+                <span class="toggle-label" id="capaStatus">Visible</span>
+            </label>
+            <button id="btn-usos" disabled>Usos</button>
+        </div>
+
+        <div class="footer-note">Haz clic en cualquier cuenca para ver sus atributos y catálogo.</div>
+    </div>
+
+    <div id="map"></div>
+
+    <div id="panel-derecho">
+        <button class="close-btn" id="cerrarPanel">&times;</button>
+        <div id="contenido-panel">
+            <h3>Información de la cuenca</h3>
+            <div id="info-cuenca"></div>
+            <div id="info-catalogo" class="catalogo-info"></div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/ol@v10.10.0/dist/ol.min.js"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+
+    <script>
+        (function() {
+            'use strict';
+
+            const GEOJSON_URL = 'cuencas.geojson';
+            const EXCEL_URL = 'Catalogo_completo.xlsx';
+            const CENTRO_CDMX = [-99.1332, 19.4326];
+
+            let map, vectorLayer, catalogoMap = {};
+            let selectedClave = null;
+            const panelDerecho = document.getElementById('panel-derecho');
+            const infoCuencaDiv = document.getElementById('info-cuenca');
+            const infoCatalogoDiv = document.getElementById('info-catalogo');
+            const btnUsos = document.getElementById('btn-usos');
+
+            // Toggle sidebar móvil
+            const sidebar = document.getElementById('sidebar');
+            const menuToggle = document.getElementById('menu-toggle');
+            const overlay = document.getElementById('sidebar-overlay');
+
+            function toggleSidebar(open) {
+                const isOpen = open !== undefined ? open : sidebar.classList.toggle('open');
+                if (isOpen) {
+                    sidebar.classList.add('open');
+                    overlay.classList.add('active');
+                    menuToggle.textContent = '✕';
+                } else {
+                    sidebar.classList.remove('open');
+                    overlay.classList.remove('active');
+                    menuToggle.textContent = '☰';
+                }
+            }
+
+            menuToggle.addEventListener('click', function(e) {
+                e.stopPropagation();
+                toggleSidebar();
+            });
+            overlay.addEventListener('click', function() { toggleSidebar(false); });
+
+            document.addEventListener('click', function(e) {
+                if (window.innerWidth <= 768) {
+                    const isClickInside = sidebar.contains(e.target) || menuToggle.contains(e.target);
+                    if (!isClickInside && sidebar.classList.contains('open')) {
+                        toggleSidebar(false);
+                    }
+                }
+            });
+            window.addEventListener('resize', function() {
+                if (window.innerWidth > 768 && sidebar.classList.contains('open')) {
+                    toggleSidebar(false);
+                }
+            });
+
+            // Cargar catálogo
+            function cargarCatalogo() {
+                fetch(EXCEL_URL)
+                    .then(response => {
+                        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                        return response.arrayBuffer();
+                    })
+                    .then(data => {
+                        const workbook = XLSX.read(data, { type: 'array' });
+                        let sheetName = workbook.SheetNames.find(n => n.includes('Catalogo'));
+                        if (!sheetName) sheetName = workbook.SheetNames[0];
+                        const sheet = workbook.Sheets[sheetName];
+                        const jsonData = XLSX.utils.sheet_to_json(sheet);
+                        console.log(`📊 Excel (${sheetName}) cargado, filas:`, jsonData.length);
+
+                        if (jsonData.length === 0) return;
+
+                        const keys = Object.keys(jsonData[0]);
+                        let claveCol = keys.find(k => k.toLowerCase().includes('clave')) || 'Clave_de_1';
+                        const vedaCol = keys.find(k => k.includes('Veda')) || 'Acuerdo_Veda';
+                        const reservaCol = keys.find(k => k.includes('Reserva')) || 'Acuerdo_Reserva';
+                        const notCol = keys.find(k => k.toLowerCase() === 'not' || k.includes('Not')) || 'Not';
+
+                        jsonData.forEach(row => {
+                            const clave = String(row[claveCol] || '').trim();
+                            if (clave !== '') {
+                                catalogoMap[clave] = {
+                                    Acuerdo_Veda: row[vedaCol] || '',
+                                    Acuerdo_Reserva: row[reservaCol] || '',
+                                    Not: row[notCol] || ''
+                                };
+                            }
+                        });
+                        console.log(`✅ Catálogo cargado con ${Object.keys(catalogoMap).length} registros.`);
+                    })
+                    .catch(error => console.error('❌ Error cargando catálogo:', error));
+            }
+
+            // Inicializar mapa
+            function initMap() {
+                const capaBase = new ol.layer.Tile({
+                    source: new ol.source.OSM()
+                });
+
+                vectorLayer = new ol.layer.Vector({
+                    source: new ol.source.Vector({
+                        url: GEOJSON_URL,
+                        format: new ol.format.GeoJSON()
+                    }),
+                    style: new ol.style.Style({
+                        fill: new ol.style.Fill({ color: 'rgba(52, 152, 219, 0.4)' }),
+                        stroke: new ol.style.Stroke({ color: '#2c3e50', width: 2 })
+                    })
+                });
+
+                const highlightLayer = new ol.layer.Vector({
+                    source: new ol.source.Vector(),
+                    style: new ol.style.Style({
+                        fill: new ol.style.Fill({ color: 'rgba(231, 76, 60, 0.6)' }),
+                        stroke: new ol.style.Stroke({ color: '#c0392b', width: 4 })
+                    })
+                });
+
+                map = new ol.Map({
+                    target: 'map',
+                    layers: [capaBase, vectorLayer, highlightLayer],
+                    view: new ol.View({
+                        center: ol.proj.fromLonLat(CENTRO_CDMX),
+                        zoom: 11,
+                        projection: 'EPSG:3857'
+                    })
+                });
+
+                let hoverFeature = null;
+
+                map.on('pointermove', function(evt) {
+                    const pixel = evt.pixel;
+                    const feature = map.forEachFeatureAtPixel(pixel, f => f);
+                    const target = map.getTargetElement();
+                    target.style.cursor = feature ? 'pointer' : 'default';
+
+                    const source = highlightLayer.getSource();
+                    if (feature !== hoverFeature) {
+                        source.clear();
+                        if (feature) source.addFeature(feature);
+                        hoverFeature = feature;
+                    }
+                });
+
+                map.on('click', function(evt) {
+                    const feature = map.forEachFeatureAtPixel(evt.pixel, f => f);
+                    if (feature) {
+                        mostrarInformacion(feature);
+                    }
+                });
+
+                const toggle = document.getElementById('toggleCapa');
+                const statusLabel = document.getElementById('capaStatus');
+                toggle.addEventListener('change', function() {
+                    vectorLayer.setVisible(this.checked);
+                    statusLabel.textContent = this.checked ? 'Visible' : 'Oculta';
+                });
+
+                document.getElementById('cerrarPanel').addEventListener('click', function() {
+                    panelDerecho.style.display = 'none';
+                });
+
+                btnUsos.addEventListener('click', function() {
+                    const clave = sessionStorage.getItem('claveSeleccionada');
+                    if (!clave) {
+                        alert('Primero selecciona una cuenca en el mapa.');
+                        return;
+                    }
+                    window.open('usos.html?clave=' + encodeURIComponent(clave), '_blank');
+                });
+
+                cargarCatalogo();
+                configurarBuscador();
+                configurarCoordenadas();
+
+                console.log('✅ Mapa inicializado.');
+            }
+
+            function mostrarInformacion(feature) {
+                panelDerecho.style.display = 'block';
+
+                const props = feature.getProperties();
+                const excluir = ['geometry', 'boundedBy', 'style'];
+                const keys = Object.keys(props).filter(k => !excluir.includes(k));
+
+                let htmlCuenca = '';
+                if (keys.length === 0) {
+                    htmlCuenca = '<p>No se encontraron atributos.</p>';
+                } else {
+                    keys.forEach(key => {
+                        const valor = props[key] !== null && props[key] !== undefined ? props[key] : 'Sin dato';
+                        htmlCuenca += `<div class="campo"><span class="etiqueta">${key}:</span> ${valor}</div>`;
+                    });
+                }
+                infoCuencaDiv.innerHTML = htmlCuenca;
+
+                const clave = String(props.Clave_de_1 || '').trim();
+                selectedClave = clave;
+                if (clave) {
+                    sessionStorage.setItem('claveSeleccionada', clave);
+                    btnUsos.disabled = false;
+                } else {
+                    btnUsos.disabled = true;
+                }
+
+                let htmlCatalogo = '';
+                if (clave !== '' && catalogoMap[clave]) {
+                    const cat = catalogoMap[clave];
+                    htmlCatalogo = `
+                        <h4>Información del catálogo</h4>
+                        <div class="campo"><span class="etiqueta">Acuerdo Veda:</span> ${cat.Acuerdo_Veda}</div>
+                        <div class="campo"><span class="etiqueta">Acuerdo Reserva:</span> ${cat.Acuerdo_Reserva}</div>
+                        <div class="campo"><span class="etiqueta">Not:</span> ${cat.Not}</div>
+                    `;
+                } else {
+                    htmlCatalogo = `<p class="no-info">No se encontró información en el catálogo para la clave ${clave || 'sin clave'}.</p>`;
+                }
+                infoCatalogoDiv.innerHTML = htmlCatalogo;
+            }
+
+            function configurarBuscador() {
+                const input = document.getElementById('search-input');
+                const suggestionsList = document.getElementById('suggestions');
+                let timeoutId = null;
+
+                async function fetchSuggestions(query) {
+                    if (query.length < 3) {
+                        suggestionsList.style.display = 'none';
+                        return;
+                    }
+                    try {
+                        const url =
+                            `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&limit=5&countrycodes=mx&addressdetails=1`;
+                        const resp = await fetch(url);
+                        const data = await resp.json();
+                        if (data.length === 0) {
+                            suggestionsList.style.display = 'none';
+                            return;
+                        }
+                        suggestionsList.innerHTML = '';
+                        data.forEach(item => {
+                            const li = document.createElement('li');
+                            li.textContent = item.display_name;
+                            li.dataset.lat = item.lat;
+                            li.dataset.lon = item.lon;
+                            li.addEventListener('click', function() {
+                                const lat = parseFloat(this.dataset.lat);
+                                const lon = parseFloat(this.dataset.lon);
+                                const coord = ol.proj.fromLonLat([lon, lat]);
+                                map.getView().setCenter(coord);
+                                map.getView().setZoom(15);
+                                agregarMarcador(coord);
+                                suggestionsList.style.display = 'none';
+                                input.value = this.textContent;
+                                if (window.innerWidth <= 768) toggleSidebar(false);
+                            });
+                            suggestionsList.appendChild(li);
+                        });
+                        suggestionsList.style.display = 'block';
+                    } catch (e) {
+                        console.error('Error en autocompletado:', e);
+                        suggestionsList.style.display = 'none';
+                    }
+                }
+
+                input.addEventListener('input', function() {
+                    clearTimeout(timeoutId);
+                    const query = this.value.trim();
+                    if (query.length < 3) {
+                        suggestionsList.style.display = 'none';
+                        return;
+                    }
+                    timeoutId = setTimeout(() => fetchSuggestions(query), 300);
+                });
+
+                input.addEventListener('blur', function() {
+                    setTimeout(() => { suggestionsList.style.display = 'none'; }, 200);
+                });
+
+                document.getElementById('search-btn').addEventListener('click', function() {
+                    const query = input.value.trim();
+                    if (!query) { alert('Escribe una ubicación.'); return; }
+                    buscarNominatim(query);
+                });
+
+                input.addEventListener('keypress', function(e) {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        document.getElementById('search-btn').click();
+                    }
+                });
+            }
+
+            async function buscarNominatim(query) {
+                try {
+                    const url =
+                        `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&limit=1&countrycodes=mx`;
+                    const resp = await fetch(url);
+                    const data = await resp.json();
+                    if (data.length > 0) {
+                        const lat = parseFloat(data[0].lat);
+                        const lon = parseFloat(data[0].lon);
+                        const coord = ol.proj.fromLonLat([lon, lat]);
+                        map.getView().setCenter(coord);
+                        map.getView().setZoom(15);
+                        agregarMarcador(coord);
+                        if (window.innerWidth <= 768) toggleSidebar(false);
+                    } else {
+                        alert('No se encontró la ubicación.');
+                    }
+                } catch (e) {
+                    console.error(e);
+                    alert('Error en la búsqueda.');
+                }
+            }
+
+            function configurarCoordenadas() {
+                document.getElementById('coord-btn').addEventListener('click', function() {
+                    const lat = parseFloat(document.getElementById('lat-input').value.replace(',', '.'));
+                    const lng = parseFloat(document.getElementById('lng-input').value.replace(',', '.'));
+                    if (isNaN(lat) || isNaN(lng)) {
+                        alert('Ingresa valores numéricos válidos.');
+                        return;
+                    }
+                    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+                        alert('Rangos: lat -90..90, lng -180..180');
+                        return;
+                    }
+                    const coord = ol.proj.fromLonLat([lng, lat]);
+                    map.getView().setCenter(coord);
+                    map.getView().setZoom(15);
+                    agregarMarcador(coord);
+                    if (window.innerWidth <= 768) toggleSidebar(false);
+                });
+            }
+
+            function agregarMarcador(coord) {
+                const existing = map.getLayers().getArray().filter(l => l.get('isMarker'));
+                existing.forEach(l => map.removeLayer(l));
+
+                const markerLayer = new ol.layer.Vector({
+                    source: new ol.source.Vector({
+                        features: [new ol.Feature({
+                            geometry: new ol.geom.Point(coord)
+                        })]
+                    }),
+                    style: new ol.style.Style({
+                        image: new ol.style.Icon({
+                            anchor: [0.5, 1],
+                            src: 'https://cdn.jsdelivr.net/npm/ol@v10.10.0/examples/data/icon.png',
+                            scale: 0.8
+                        })
+                    }),
+                    properties: { isMarker: true }
+                });
+                map.addLayer(markerLayer);
+            }
+
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', initMap);
+            } else {
+                initMap();
+            }
+        })();
+    </script>
+</body>
+</html>

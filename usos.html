@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Usos por Cuenca</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #f4f6f9;
+            padding: 10px;
+            min-height: 100vh;
+        }
+        .container {
+            max-width: 1800px; /* Ancho ampliado */
+            margin: 0 auto;
+            background: white;
+            padding: 12px 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #2c3e50;
+            border-bottom: 2px solid #3498db;
+            padding-bottom: 6px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            font-size: 20px;
+            margin-bottom: 8px;
+        }
+        .info-clave {
+            background: #ecf0f1;
+            padding: 6px 12px;
+            border-radius: 4px;
+            margin-bottom: 10px;
+            font-size: 15px;
+        }
+        .info-clave strong { color: #2c3e50; }
+
+        #loading {
+            text-align: center;
+            padding: 30px;
+            font-size: 16px;
+            color: #555;
+        }
+        .spinner {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3498db;
+            border-radius: 50%;
+            width: 30px;
+            height: 30px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 15px;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        #table-container { display: none; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 8px;
+            font-size: 13px;
+        }
+        th {
+            background: #2c3e50;
+            color: white;
+            padding: 6px 8px;
+            text-align: left;
+            position: sticky;
+            top: 0;
+            z-index: 1;
+            font-weight: 600;
+        }
+        td {
+            padding: 5px 8px;
+            border-bottom: 1px solid #ddd;
+            word-break: break-word;
+        }
+        /* Columnas Uso y Vol m3 más anchas */
+        .col-uso, .col-vol {
+            min-width: 120px; /* 10px más que el ancho por defecto */
+        }
+        /* Si quieres aplicar a todas las celdas de esas columnas, puedes usar data-col */
+        tr:nth-child(even) { background: #f9f9f9; }
+        .no-data {
+            text-align: center;
+            color: #999;
+            margin: 30px 0;
+            font-size: 16px;
+            display: none;
+        }
+
+        .pagination {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 12px;
+            margin: 12px 0 6px;
+            flex-wrap: wrap;
+        }
+        .pagination button {
+            padding: 6px 14px;
+            background: #3498db;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 14px;
+            transition: background 0.2s;
+        }
+        .pagination button:hover:not(:disabled) { background: #2980b9; }
+        .pagination button:disabled { background: #ccc; cursor: not-allowed; }
+        .pagination span { font-weight: bold; font-size: 14px; }
+
+        .total-registros { font-weight: bold; color: #2c3e50; font-size: 14px; }
+        .btn-volver {
+            background: #7f8c8d;
+            color: white;
+            border: none;
+            padding: 6px 14px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: background 0.2s;
+        }
+        .btn-volver:hover { background: #95a5a6; }
+
+        /* Estilos para el botón Mostrar todo */
+        .btn-todo {
+            background: #27ae60;
+        }
+        .btn-todo:hover:not(:disabled) { background: #2ecc71; }
+
+        @media (max-width: 600px) {
+            body { padding: 5px; }
+            .container { padding: 10px; }
+            table { font-size: 12px; }
+            th, td { padding: 4px 6px; }
+            .pagination button { padding: 4px 10px; font-size: 13px; }
+            h1 { font-size: 18px; }
+        }
+        @media (max-width: 480px) {
+            table { font-size: 11px; }
+            th, td { padding: 3px 5px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>
+            <span>Usos de la Cuenca</span>
+            <button class="btn-volver" onclick="window.close()">✕ Cerrar</button>
+        </h1>
+        <div id="info-clave" class="info-clave">Cargando clave...</div>
+
+        <div id="loading">
+            <div class="spinner"></div>
+            <p>Cargando datos del archivo REPDA...</p>
+        </div>
+
+        <div id="table-container">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+                <span class="total-registros" id="total-registros"></span>
+                <span>Mostrando <span id="mostrando-desde">0</span> - <span id="mostrando-hasta">0</span></span>
+            </div>
+            <div style="overflow-x:auto;">
+                <table>
+                    <thead id="table-head"></thead>
+                    <tbody id="table-body"></tbody>
+                </table>
+            </div>
+            <div class="pagination" id="pagination-controls">
+                <button id="prev-page" disabled>Anterior</button>
+                <span id="page-info">Página 1 de 1</span>
+                <button id="next-page" disabled>Siguiente</button>
+                <button id="btn-mostrar-todo" class="btn-todo">Mostrar todo</button>
+            </div>
+        </div>
+
+        <div id="no-data" class="no-data">No se encontraron registros para esta cuenca.</div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js"></script>
+
+    <script>
+        (function() {
+            'use strict';
+
+            const SQLITE_URL = 'repda.db';
+            const PAGE_SIZE = 300;
+            const COLUMNAS_A_OCULTAR = [
+                'Cuenca',
+                'Nombre',
+                'Numero de aprovechamiento',
+                'Id_Estado',
+                'Clave municipio'
+            ];
+
+            const urlParams = new URLSearchParams(window.location.search);
+            const claveBuscada = urlParams.get('clave');
+            const infoClave = document.getElementById('info-clave');
+
+            let allData = [];
+            let currentPage = 0;
+            let totalPages = 0;
+            let modoTodo = false; // estado: false = paginado, true = todo
+
+            const loadingDiv = document.getElementById('loading');
+            const tableContainer = document.getElementById('table-container');
+            const noDataDiv = document.getElementById('no-data');
+            const tableHead = document.getElementById('table-head');
+            const tableBody = document.getElementById('table-body');
+            const totalRegistrosSpan = document.getElementById('total-registros');
+            const mostrandoDesde = document.getElementById('mostrando-desde');
+            const mostrandoHasta = document.getElementById('mostrando-hasta');
+            const pageInfoSpan = document.getElementById('page-info');
+            const prevBtn = document.getElementById('prev-page');
+            const nextBtn = document.getElementById('next-page');
+            const btnMostrarTodo = document.getElementById('btn-mostrar-todo');
+
+            // Cargar SQLite
+            async function cargarSQLite() {
+                try {
+                    const cacheKey = 'repda_sql_' + claveBuscada;
+                    const cached = sessionStorage.getItem(cacheKey);
+                    if (cached) {
+                        allData = JSON.parse(cached);
+                        mostrarResultados();
+                        return;
+                    }
+
+                    const response = await fetch(SQLITE_URL);
+                    if (!response.ok) throw new Error(`HTTP ${response.status} - ${response.statusText}`);
+                    const buffer = await response.arrayBuffer();
+
+                    const SQL = await initSqlJs({
+                        locateFile: file => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/${file}`
+                    });
+
+                    const db = new SQL.Database(new Uint8Array(buffer));
+                    const stmt = db.prepare("SELECT * FROM repda WHERE Cuenca = ?");
+                    stmt.bind([claveBuscada]);
+
+                    const rows = [];
+                    while (stmt.step()) {
+                        rows.push(stmt.getAsObject());
+                    }
+                    stmt.free();
+                    db.close();
+
+                    allData = rows;
+                    console.log(`✅ Registros filtrados: ${allData.length}`);
+
+                    try {
+                        sessionStorage.setItem(cacheKey, JSON.stringify(allData));
+                    } catch (e) {}
+
+                    mostrarResultados();
+
+                } catch (error) {
+                    console.error('❌ Error cargando SQLite:', error);
+                    loadingDiv.innerHTML = `<p style="color:red;">Error: ${error.message}</p>`;
+                }
+            }
+
+            // Mostrar resultados (paginado o todo)
+            function mostrarResultados() {
+                loadingDiv.style.display = 'none';
+
+                if (!allData || allData.length === 0) {
+                    noDataDiv.style.display = 'block';
+                    tableContainer.style.display = 'none';
+                    return;
+                }
+
+                noDataDiv.style.display = 'none';
+                tableContainer.style.display = 'block';
+
+                // Nombre de la cuenca
+                const primerRegistro = allData[0];
+                let nombreCuenca = '';
+                if (primerRegistro) {
+                    const posibles = ['Nombre_de', 'Nombre'];
+                    for (let campo of posibles) {
+                        if (primerRegistro.hasOwnProperty(campo) && primerRegistro[campo]) {
+                            nombreCuenca = primerRegistro[campo];
+                            break;
+                        }
+                    }
+                    if (!nombreCuenca) {
+                        const keys = Object.keys(primerRegistro);
+                        const found = keys.find(k => k.toLowerCase().includes('nombre'));
+                        if (found) nombreCuenca = primerRegistro[found];
+                    }
+                }
+                if (nombreCuenca) {
+                    infoClave.innerHTML = `<strong>Clave de la cuenca:</strong> ${claveBuscada} — <strong>Nombre:</strong> ${nombreCuenca}`;
+                } else {
+                    infoClave.innerHTML = `<strong>Clave de la cuenca:</strong> ${claveBuscada}`;
+                }
+
+                // Columnas a mostrar
+                const todasLasColumnas = Object.keys(allData[0]);
+                const columnasAMostrar = todasLasColumnas.filter(col =>
+                    !COLUMNAS_A_OCULTAR.some(excluida =>
+                        col === excluida || col.toLowerCase().includes(excluida.toLowerCase())
+                    )
+                );
+
+                // Generar encabezado con clases para Uso y Vol m3
+                const headerRow = columnasAMostrar.map(col => {
+                    let extraClass = '';
+                    if (col.toLowerCase().includes('uso')) extraClass = ' class="col-uso"';
+                    else if (col.toLowerCase().includes('vol')) extraClass = ' class="col-vol"';
+                    return `<th${extraClass}>${col}</th>`;
+                }).join('');
+                tableHead.innerHTML = `<tr>${headerRow}</tr>`;
+
+                // Paginación o todo
+                if (modoTodo) {
+                    totalPages = 1;
+                    currentPage = 0;
+                    const start = 0;
+                    const end = allData.length;
+                    renderPageData(allData, start, end, columnasAMostrar);
+                    // Ocultar controles de paginación
+                    prevBtn.style.display = 'none';
+                    nextBtn.style.display = 'none';
+                    pageInfoSpan.textContent = `Mostrando todos (${allData.length} registros)`;
+                    mostrandoDesde.textContent = 1;
+                    mostrandoHasta.textContent = allData.length;
+                    btnMostrarTodo.textContent = 'Mostrar paginado';
+                } else {
+                    // Modo paginado
+                    totalPages = Math.ceil(allData.length / PAGE_SIZE);
+                    currentPage = 0;
+                    renderPage(0, columnasAMostrar);
+                    prevBtn.style.display = 'inline-block';
+                    nextBtn.style.display = 'inline-block';
+                    btnMostrarTodo.textContent = 'Mostrar todo';
+                }
+                totalRegistrosSpan.textContent = `Total: ${allData.length} registros`;
+            }
+
+            function renderPage(page, columnas) {
+                const start = page * PAGE_SIZE;
+                const end = Math.min(start + PAGE_SIZE, allData.length);
+                renderPageData(allData.slice(start, end), start, end, columnas);
+                pageInfoSpan.textContent = `Página ${page + 1} de ${totalPages}`;
+                mostrandoDesde.textContent = start + 1;
+                mostrandoHasta.textContent = end;
+                prevBtn.disabled = (page === 0);
+                nextBtn.disabled = (page === totalPages - 1);
+            }
+
+            function renderPageData(pageData, start, end, columnas) {
+                tableBody.innerHTML = pageData.map(row => {
+                    const cells = columnas.map(col => {
+                        const val = row[col] !== undefined && row[col] !== null ? row[col] : '';
+                        return `<td>${val}</td>`;
+                    }).join('');
+                    return `<tr>${cells}</tr>`;
+                }).join('');
+            }
+
+            // Eventos de paginación
+            prevBtn.onclick = () => {
+                if (currentPage > 0 && !modoTodo) {
+                    const cols = Object.keys(allData[0]).filter(col =>
+                        !COLUMNAS_A_OCULTAR.some(excluida =>
+                            col === excluida || col.toLowerCase().includes(excluida.toLowerCase())
+                        )
+                    );
+                    renderPage(currentPage - 1, cols);
+                }
+            };
+            nextBtn.onclick = () => {
+                if (currentPage < totalPages - 1 && !modoTodo) {
+                    const cols = Object.keys(allData[0]).filter(col =>
+                        !COLUMNAS_A_OCULTAR.some(excluida =>
+                            col === excluida || col.toLowerCase().includes(excluida.toLowerCase())
+                        )
+                    );
+                    renderPage(currentPage + 1, cols);
+                }
+            };
+
+            // Botón Mostrar todo / Mostrar paginado
+            btnMostrarTodo.onclick = function() {
+                modoTodo = !modoTodo;
+                mostrarResultados();
+            };
+
+            // Inicio
+            if (!claveBuscada) {
+                loadingDiv.innerHTML = '<p style="color:red;">No se especificó una clave de cuenca en la URL.</p>';
+            } else {
+                cargarSQLite();
+            }
+        })();
+    </script>
+</body>
+</html>
