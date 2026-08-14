@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>Cuencas</title>
+    <title>Cuencas disponibilidad</title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@v10.10.0/ol.css" />
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -145,7 +145,38 @@
         #btn-usos:hover:not(:disabled) { background: #2ecc71; }
         #btn-usos:disabled { background: #95a5a6; cursor: not-allowed; }
 
-        .footer-note { font-size: 12px; color: #95a5a6; margin-top: 8px; flex-shrink: 0; }
+        #btn-analisis {
+            width: 100%;
+            margin-top: 8px;
+            padding: 10px;
+            background: #8e44ad;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 16px;
+            transition: background 0.2s;
+        }
+        #btn-analisis:hover { background: #732d91; }
+
+        /* Botones de mapa base */
+        .btn-mapa-base {
+            flex: 1;
+            padding: 8px;
+            background: #34495e;
+            color: white;
+            border: 2px solid transparent;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.2s;
+        }
+        .btn-mapa-base:hover { background: #3d566e; }
+        .btn-mapa-base.activo {
+            border-color: #3498db;
+            background: #2c3e50;
+        }
 
         #menu-toggle {
             display: none;
@@ -205,7 +236,10 @@
             padding-bottom: 10px;
             margin-bottom: 15px;
         }
-        #panel-derecho .campo { margin-bottom: 8px; font-size: 14px; }
+        #panel-derecho .campo {
+            margin-bottom: 5px;
+            font-size: 14px;
+        }
         #panel-derecho .etiqueta { font-weight: bold; color: #2980b9; }
         #panel-derecho .catalogo-info {
             background: #f8f9fa;
@@ -252,7 +286,6 @@
                 padding: 12px;
             }
             #sidebar h2 { font-size: 18px; }
-            .footer-note { font-size: 11px; }
         }
         @media (max-width: 480px) {
             #sidebar { width: 92%; max-width: 300px; }
@@ -270,12 +303,9 @@
 
         <div class="search-group">
             <label for="search-input">Buscar dirección o lugar:</label>
-            <input type="text" id="search-input" placeholder="Ej. Zócalo, CDMX" autocomplete="off" />
+            <input type="text" id="search-input" placeholder="Ej. CDMX" autocomplete="off" />
             <ul id="suggestions"></ul>
             <button class="btn" id="search-btn">Buscar manual</button>
-            <small style="color:#95a5a6;display:block;margin-top:4px;font-size:11px;">
-                Escribe y selecciona una sugerencia, o presiona "Buscar manual".
-            </small>
         </div>
 
         <div class="search-group">
@@ -294,10 +324,18 @@
                 <span class="slider"></span>
                 <span class="toggle-label" id="capaStatus">Visible</span>
             </label>
-            <button id="btn-usos" disabled>Usos</button>
+            <button id="btn-usos" disabled>Usos cuenca</button>
+            <button id="btn-analisis">Análisis</button>
         </div>
 
-        <div class="footer-note">Haz clic en cualquier cuenca para ver sus atributos y catálogo.</div>
+        <!-- Control de mapa base -->
+        <div class="layer-control" style="margin-top: 8px;">
+            <h3>Mapa base</h3>
+            <div style="display: flex; gap: 8px; margin-top: 6px;">
+                <button id="btn-mapa-osm" class="btn-mapa-base activo">Mapa</button>
+                <button id="btn-mapa-satelite" class="btn-mapa-base">Satélite</button>
+            </div>
+        </div>
     </div>
 
     <div id="map"></div>
@@ -312,14 +350,14 @@
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/ol@v10.10.0/dist/ol.min.js"></script>
-    <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js"></script>
 
     <script>
         (function() {
             'use strict';
 
             const GEOJSON_URL = 'cuencas.geojson';
-            const EXCEL_URL = 'Catalogo_completo.xlsx';
+            const DB_URL = 'repda.db';
             const CENTRO_CDMX = [-99.1332, 19.4326];
 
             let map, vectorLayer, catalogoMap = {};
@@ -328,8 +366,11 @@
             const infoCuencaDiv = document.getElementById('info-cuenca');
             const infoCatalogoDiv = document.getElementById('info-catalogo');
             const btnUsos = document.getElementById('btn-usos');
+            const btnAnalisis = document.getElementById('btn-analisis');
 
-            // Toggle sidebar móvil
+            // =============================================
+            // 1. TOGGLE DEL PANEL LATERAL (MÓVIL)
+            // =============================================
             const sidebar = document.getElementById('sidebar');
             const menuToggle = document.getElementById('menu-toggle');
             const overlay = document.getElementById('sidebar-overlay');
@@ -367,72 +408,111 @@
                 }
             });
 
-            // Cargar catálogo
-            function cargarCatalogo() {
-                fetch(EXCEL_URL)
-                    .then(response => {
-                        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-                        return response.arrayBuffer();
-                    })
-                    .then(data => {
-                        const workbook = XLSX.read(data, { type: 'array' });
-                        let sheetName = workbook.SheetNames.find(n => n.includes('Catalogo'));
-                        if (!sheetName) sheetName = workbook.SheetNames[0];
-                        const sheet = workbook.Sheets[sheetName];
-                        const jsonData = XLSX.utils.sheet_to_json(sheet);
-                        console.log(`📊 Excel (${sheetName}) cargado, filas:`, jsonData.length);
+            // =============================================
+            // 2. CARGAR CATÁLOGO DESDE SQLITE
+            // =============================================
+            async function cargarCatalogoDesdeSQLite() {
+                try {
+                    const cacheKey = 'catalogoMap';
+                    const cached = sessionStorage.getItem(cacheKey);
+                    if (cached) {
+                        catalogoMap = JSON.parse(cached);
+                        console.log(`✅ Catálogo cargado desde caché: ${Object.keys(catalogoMap).length} registros.`);
+                        return;
+                    }
 
-                        if (jsonData.length === 0) return;
+                    const response = await fetch(DB_URL);
+                    if (!response.ok) throw new Error(`HTTP ${response.status} - ${response.statusText}`);
+                    const buffer = await response.arrayBuffer();
 
-                        const keys = Object.keys(jsonData[0]);
-                        let claveCol = keys.find(k => k.toLowerCase().includes('clave')) || 'Clave_de_1';
-                        const vedaCol = keys.find(k => k.includes('Veda')) || 'Acuerdo_Veda';
-                        const reservaCol = keys.find(k => k.includes('Reserva')) || 'Acuerdo_Reserva';
-                        const notCol = keys.find(k => k.toLowerCase() === 'not' || k.includes('Not')) || 'Not';
+                    const SQL = await initSqlJs({
+                        locateFile: file => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/${file}`
+                    });
 
-                        jsonData.forEach(row => {
-                            const clave = String(row[claveCol] || '').trim();
-                            if (clave !== '') {
-                                catalogoMap[clave] = {
-                                    Acuerdo_Veda: row[vedaCol] || '',
-                                    Acuerdo_Reserva: row[reservaCol] || '',
-                                    Not: row[notCol] || ''
-                                };
-                            }
-                        });
-                        console.log(`✅ Catálogo cargado con ${Object.keys(catalogoMap).length} registros.`);
-                    })
-                    .catch(error => console.error('❌ Error cargando catálogo:', error));
+                    const db = new SQL.Database(new Uint8Array(buffer));
+
+                    const stmt = db.prepare("SELECT Clave_de_1, Acuerdo_Veda, Acuerdo_Reserva, Nota FROM catalogo");
+                    while (stmt.step()) {
+                        const row = stmt.getAsObject();
+                        const clave = String(row.Clave_de_1 || '').trim();
+                        if (clave) {
+                            catalogoMap[clave] = {
+                                Acuerdo_Veda: row.Acuerdo_Veda || '',
+                                Acuerdo_Reserva: row.Acuerdo_Reserva || '',
+                                Nota: row.Nota || ''
+                            };
+                        }
+                    }
+                    stmt.free();
+                    db.close();
+
+                    console.log(`✅ Catálogo cargado desde SQLite: ${Object.keys(catalogoMap).length} registros.`);
+
+                    try {
+                        sessionStorage.setItem(cacheKey, JSON.stringify(catalogoMap));
+                    } catch (e) {
+                        console.warn('No se pudo guardar en sessionStorage (tamaño excedido).');
+                    }
+
+                } catch (error) {
+                    console.error('❌ Error al cargar catálogo desde SQLite:', error);
+                    alert('No se pudo cargar el catálogo desde repda.db. Verifica que el archivo exista.');
+                }
             }
 
-            // Inicializar mapa
-            function initMap() {
-                const capaBase = new ol.layer.Tile({
+            // =============================================
+            // 3. INICIALIZAR MAPA
+            // =============================================
+            async function initMap() {
+                await cargarCatalogoDesdeSQLite();
+
+                // --- Capas base ---
+                const capaOSM = new ol.layer.Tile({
                     source: new ol.source.OSM()
                 });
 
+                const capaSatelital = new ol.layer.Tile({
+                    source: new ol.source.XYZ({
+                        url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+                        attributions: 'Imágenes © Esri'
+                    }),
+                    visible: false
+                });
+
+                // --- Capa de cuencas ---
                 vectorLayer = new ol.layer.Vector({
                     source: new ol.source.Vector({
                         url: GEOJSON_URL,
                         format: new ol.format.GeoJSON()
                     }),
-                    style: new ol.style.Style({
-                        fill: new ol.style.Fill({ color: 'rgba(52, 152, 219, 0.4)' }),
-                        stroke: new ol.style.Stroke({ color: '#2c3e50', width: 2 })
-                    })
+                    style: function(feature) {
+                        const d = feature.get('D');
+                        let fillColor;
+                        if (d !== undefined && d !== null && !isNaN(d)) {
+                            fillColor = d <= 0 ? 'rgba(255,0,0,0.1)' : 'rgba(0,255,0,0.1)';
+                        } else {
+                            fillColor = 'rgba(128,128,128,0.1)';
+                        }
+                        return new ol.style.Style({
+                            fill: new ol.style.Fill({ color: fillColor }),
+                            stroke: new ol.style.Stroke({ color: '#2c3e50', width: 2 })
+                        });
+                    }
                 });
 
+                // --- Capa de resaltado (hover) ---
                 const highlightLayer = new ol.layer.Vector({
                     source: new ol.source.Vector(),
                     style: new ol.style.Style({
-                        fill: new ol.style.Fill({ color: 'rgba(231, 76, 60, 0.6)' }),
-                        stroke: new ol.style.Stroke({ color: '#c0392b', width: 4 })
+                        fill: new ol.style.Fill({ color: 'rgba(128,128,128,0.6)' }),
+                        stroke: new ol.style.Stroke({ color: '#555', width: 3 })
                     })
                 });
 
+                // --- Mapa ---
                 map = new ol.Map({
                     target: 'map',
-                    layers: [capaBase, vectorLayer, highlightLayer],
+                    layers: [capaOSM, capaSatelital, vectorLayer, highlightLayer],
                     view: new ol.View({
                         center: ol.proj.fromLonLat(CENTRO_CDMX),
                         zoom: 11,
@@ -440,6 +520,25 @@
                     })
                 });
 
+                // --- Control de mapa base ---
+                const btnOSM = document.getElementById('btn-mapa-osm');
+                const btnSatelite = document.getElementById('btn-mapa-satelite');
+
+                btnOSM.addEventListener('click', function() {
+                    capaOSM.setVisible(true);
+                    capaSatelital.setVisible(false);
+                    btnOSM.classList.add('activo');
+                    btnSatelite.classList.remove('activo');
+                });
+
+                btnSatelite.addEventListener('click', function() {
+                    capaOSM.setVisible(false);
+                    capaSatelital.setVisible(true);
+                    btnSatelite.classList.add('activo');
+                    btnOSM.classList.remove('activo');
+                });
+
+                // --- Interacciones ---
                 let hoverFeature = null;
 
                 map.on('pointermove', function(evt) {
@@ -463,6 +562,7 @@
                     }
                 });
 
+                // --- Control de capa de cuencas ---
                 const toggle = document.getElementById('toggleCapa');
                 const statusLabel = document.getElementById('capaStatus');
                 toggle.addEventListener('change', function() {
@@ -483,13 +583,20 @@
                     window.open('usos.html?clave=' + encodeURIComponent(clave), '_blank');
                 });
 
-                cargarCatalogo();
+                btnAnalisis.addEventListener('click', function() {
+                    const clave = sessionStorage.getItem('claveSeleccionada') || '';
+                    window.open('analisis.html?clave=' + encodeURIComponent(clave), '_blank');
+                });
+
                 configurarBuscador();
                 configurarCoordenadas();
 
                 console.log('✅ Mapa inicializado.');
             }
 
+            // =============================================
+            // 4. MOSTRAR INFORMACIÓN EN PANEL
+            // =============================================
             function mostrarInformacion(feature) {
                 panelDerecho.style.display = 'block';
 
@@ -524,7 +631,7 @@
                         <h4>Información del catálogo</h4>
                         <div class="campo"><span class="etiqueta">Acuerdo Veda:</span> ${cat.Acuerdo_Veda}</div>
                         <div class="campo"><span class="etiqueta">Acuerdo Reserva:</span> ${cat.Acuerdo_Reserva}</div>
-                        <div class="campo"><span class="etiqueta">Not:</span> ${cat.Not}</div>
+                        <div class="campo"><span class="etiqueta">Nota:</span> ${cat.Nota}</div>
                     `;
                 } else {
                     htmlCatalogo = `<p class="no-info">No se encontró información en el catálogo para la clave ${clave || 'sin clave'}.</p>`;
@@ -532,6 +639,9 @@
                 infoCatalogoDiv.innerHTML = htmlCatalogo;
             }
 
+            // =============================================
+            // 5. BÚSQUEDA DE DIRECCIONES
+            // =============================================
             function configurarBuscador() {
                 const input = document.getElementById('search-input');
                 const suggestionsList = document.getElementById('suggestions');
@@ -628,6 +738,9 @@
                 }
             }
 
+            // =============================================
+            // 6. BÚSQUEDA POR COORDENADAS
+            // =============================================
             function configurarCoordenadas() {
                 document.getElementById('coord-btn').addEventListener('click', function() {
                     const lat = parseFloat(document.getElementById('lat-input').value.replace(',', '.'));
@@ -648,6 +761,9 @@
                 });
             }
 
+            // =============================================
+            // 7. MARCADOR
+            // =============================================
             function agregarMarcador(coord) {
                 const existing = map.getLayers().getArray().filter(l => l.get('isMarker'));
                 existing.forEach(l => map.removeLayer(l));
@@ -670,11 +786,15 @@
                 map.addLayer(markerLayer);
             }
 
+            // =============================================
+            // 8. INICIO
+            // =============================================
             if (document.readyState === 'loading') {
                 document.addEventListener('DOMContentLoaded', initMap);
             } else {
                 initMap();
             }
+
         })();
     </script>
 </body>

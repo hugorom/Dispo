@@ -245,6 +245,7 @@
                     });
 
                     const db = new SQL.Database(new Uint8Array(buffer));
+                    //const stmt = db.prepare("SELECT * FROM v_usos WHERE Cuenca = ?");
                     const stmt = db.prepare("SELECT * FROM repda WHERE Cuenca = ?");
                     stmt.bind([claveBuscada]);
 
